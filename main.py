@@ -1,8 +1,9 @@
+from fastapi.openapi.utils import status_code_ranges
 from decimal import Decimal
 from enum import Enum
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Query, status
+from fastapi import FastAPI, Query, status, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 app = FastAPI()
@@ -89,16 +90,17 @@ def list_rates(
 # Normalizes `code` to uppercase with code.upper(), looks up its INR rate in `RATES_TO_INR`, and returns it as JSON.
 @app.get("/rates/{code}")          # READ one
 def get_rate(code: str):
-    code = code.upper()
-    return {"code": code, "inr_per_unit": RATES_TO_INR[code]}
+    if code not in RATES_TO_INR:
+        raise HTTPException(status_code= 404, detail= "rate not found")
+    return {"code":code, "inr_per_unit": RATES_TO_INR[code]}
 
 
 # Calls app.post("/rates") to register `create_rate` for HTTP POST requests to /rates.
 # Reads `code` and `inr_per_unit` from query parameters, stores the new rate in `RATES_TO_INR`, and returns the saved entry.
-@app.post("/rates")                # CREATE
-def create_rate(code: str, inr_per_unit: float):
-    RATES_TO_INR[code] = inr_per_unit
-    return {"code": code, "inr_per_unit": inr_per_unit}
+@app.post("/rates", status_code=status.HTTP_201_CREATED)   # created a new resource
+def create_rate(rate: RateIn):
+    RATES_TO_INR[rate.code] = rate.inr_per_unit
+    return rate
 
 
 # Calls app.put("/rates/{code}") to register `update_rate` for HTTP PUT requests to /rates/{code}.
@@ -111,10 +113,10 @@ def update_rate(code: str, inr_per_unit: float):
 
 # Calls app.delete("/rates/{code}") to register `delete_rate` for HTTP DELETE requests to /rates/{code}.
 # Extracts `code` from the URL path, removes the entry from `RATES_TO_INR` using `del`, and returns the deleted code.
-@app.delete("/rates/{code}")       # DELETE
+@app.delete("/rates/{code}", status_code=status.HTTP_204_NO_CONTENT)   # success, no body to return
 def delete_rate(code: str):
-    del RATES_TO_INR[code]
-    return {"deleted": code}
+    RATES_TO_INR.pop(code, None)
+    return None
 
 
 # --- Conversion Endpoints ---
